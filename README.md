@@ -2,7 +2,7 @@
 
 Ten mini games in one app, built with **Python** and **pygame-ce**. It runs on a PC, in any browser, and on phones with touch controls.
 
- ▶️ [Play it online](https://pratiksha9994.github.io/arcade10/)
+ ▶️ [Play it online](https://pratiksha9994.github.io/Arcade10/)
 
 > The first load takes 10 to 30 seconds while the Python runtime downloads. Tap the screen once to start. On a phone, use "Add to Home screen" to get an app icon.
 
