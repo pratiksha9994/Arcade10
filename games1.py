@@ -2,7 +2,7 @@
 import math
 import random
 import pygame
-from common import W, H, Base, text, swipe, KEYDIR
+from common import W, H, Base, text, swipe, KEYDIR, theme
 
 
 # =============================================================== 1. SNAKE
@@ -22,16 +22,20 @@ class Snake(Base):
         self.t = 0.0
         self.press = None
         self.food = self.spawn()
+        th = theme()
         self.bg = pygame.Surface((W, H))
-        self.bg.fill((14, 22, 20))
+        self.bg.fill(th["bg"])
         for x in range(self.COLS):
             for y in range(self.ROWS):
                 if (x + y) % 2 == 0:
-                    self.bg.fill((18, 29, 26), (x * self.C, self.TOP + y * self.C, self.C, self.C))
+                    self.bg.fill(th["bg2"], (x * self.C, self.TOP + y * self.C, self.C, self.C))
 
     def spawn(self):
         free = [(x, y) for x in range(self.COLS) for y in range(self.ROWS) if (x, y) not in self.body]
         return random.choice(free)
+
+    def px(self, cell):
+        return cell[0] * self.C + self.C // 2, self.TOP + cell[1] * self.C + self.C // 2
 
     def turn(self, d):
         if d != (-self.dir[0], -self.dir[1]):
@@ -58,10 +62,13 @@ class Snake(Base):
             eating = head == self.food
             check = self.body if eating else self.body[:-1]
             if not (0 <= head[0] < self.COLS and 0 <= head[1] < self.ROWS) or head in check:
+                self.fx.burst(*self.px(self.body[0]), (90, 220, 120), 26, 230, 0.8, 5)
+                self.shake = 0.6
                 self.end()
                 break
             self.body.insert(0, head)
             if eating:
+                self.fx.burst(*self.px(head), (255, 90, 100), 16, 170, 0.6, 4)
                 self.score += 10
                 self.food = self.spawn()
                 self.step = max(0.06, self.step - 0.003)
@@ -72,9 +79,8 @@ class Snake(Base):
         C, TOP = self.C, self.TOP
         s.blit(self.bg, (0, 0))
         text(s, f"Score {self.score}", 30, (255, 255, 255), topleft=(12, 12))
-        text(s, f"Length {len(self.body)}", 22, (150, 200, 170), topleft=(12, 40))
-        fx, fy = self.food
-        c = (fx * C + C // 2, TOP + fy * C + C // 2)
+        text(s, f"Length {len(self.body)}", 22, theme()["sub"], topleft=(12, 40))
+        c = self.px(self.food)
         pulse = 1 + 0.12 * math.sin(self.t * 8)
         pygame.draw.circle(s, (235, 60, 70), c, int(9 * pulse))
         pygame.draw.circle(s, (255, 160, 160), (c[0] - 3, c[1] - 3), 3)
@@ -84,8 +90,7 @@ class Snake(Base):
             k = 1 - 0.5 * i / n
             col = (int(70 * k), int(210 * k), int(110 * k))
             pygame.draw.rect(s, col, (x * C + 1, TOP + y * C + 1, C - 2, C - 2), border_radius=7)
-        hx, hy = self.body[0]
-        cx, cy = hx * C + C // 2, TOP + hy * C + C // 2
+        cx, cy = self.px(self.body[0])
         dx, dy = self.dir
         for sg in (-1, 1):
             ex, ey = cx + dx * 5 - dy * 5 * sg, cy + dy * 5 + dx * 5 * sg
@@ -120,9 +125,8 @@ class Pong(Base):
     def bounce(self, paddle_x, dir_y):
         sp = min(640, math.hypot(self.vx, self.vy) * 1.05)
         rel = max(-1, min(1, (self.bx - paddle_x) / (self.PW / 2 + 8)))
-        ang = rel * 1.0
-        self.vx = sp * math.sin(ang)
-        self.vy = dir_y * sp * math.cos(ang)
+        self.vx = sp * math.sin(rel)
+        self.vy = dir_y * sp * math.cos(rel)
 
     def update(self, dt):
         keys = pygame.key.get_pressed()
@@ -136,6 +140,7 @@ class Pong(Base):
             return
         self.bx += self.vx * dt
         self.by += self.vy * dt
+        self.fx.burst(self.bx, self.by, (150, 200, 255), 1, 10, 0.3, 5)       # ball trail
         r = 8
         if self.bx < r:
             self.bx, self.vx = r, abs(self.vx)
@@ -145,24 +150,30 @@ class Pong(Base):
         if self.vy < 0 and self.TOPY - self.PH < self.by - r <= self.TOPY + self.PH and abs(self.bx - self.ax) < hw:
             self.by = self.TOPY + self.PH + r
             self.bounce(self.ax, 1)
+            self.fx.burst(self.bx, self.TOPY + self.PH, (240, 110, 110), 8, 150, 0.4, 3)
         if self.vy > 0 and self.BOTY <= self.by + r < self.BOTY + self.PH * 2 and abs(self.bx - self.px) < hw:
             self.by = self.BOTY - r
             self.bounce(self.px, -1)
             self.score += 1
+            self.fx.burst(self.bx, self.BOTY, (90, 200, 255), 8, 150, 0.4, 3)
         if self.by > H + 10:
             self.lives -= 1
+            self.shake = 0.5
+            self.fx.burst(self.bx, H - 10, (255, 100, 100), 18, 220, 0.7, 4)
             if self.lives <= 0:
                 self.end()
             else:
                 self.serve()
         elif self.by < -10:
             self.score += 5
+            self.fx.burst(self.bx, 10, (120, 240, 160), 18, 220, 0.7, 4)
             self.serve()
 
     def draw(self, s):
-        s.fill((12, 18, 38))
+        th = theme()
+        s.fill(th["bg"])
         for x in range(0, W, 30):
-            pygame.draw.rect(s, (30, 42, 78), (x, H // 2 - 2, 16, 4))
+            pygame.draw.rect(s, th["hi"], (x, H // 2 - 2, 16, 4))
         text(s, f"Score {self.score}", 30, (255, 255, 255), topleft=(12, 12))
         for i in range(self.lives):
             pygame.draw.circle(s, (90, 170, 240), (22 + i * 22, H - 18), 7)
@@ -174,6 +185,23 @@ class Pong(Base):
 
 
 # =============================================================== 3. FLAP
+def make_bird(wing):
+    s = pygame.Surface((44, 44), pygame.SRCALPHA)
+    pygame.draw.circle(s, (255, 210, 60), (22, 22), 15)
+    pygame.draw.circle(s, (255, 240, 150), (19, 26), 8)
+    pygame.draw.polygon(s, (250, 120, 40), [(33, 20), (43, 23), (33, 27)])
+    wy = 17 if wing == 0 else 29
+    pygame.draw.ellipse(s, (235, 165, 40), (7, wy - 6, 17, 11))
+    pygame.draw.circle(s, (255, 255, 255), (27, 17), 5)
+    pygame.draw.circle(s, (0, 0, 0), (28, 17), 2)
+    return s
+
+
+def hills(s, base, amp, wave, off, col, ground):
+    pts = [(x, base - amp * (0.5 + 0.5 * math.sin((x + off) / wave))) for x in range(0, W + 24, 24)]
+    pygame.draw.polygon(s, col, pts + [(W + 24, ground), (0, ground)])
+
+
 class Flap(Base):
     title = "Flap"
     blurb = "Tap to fly through pipes"
@@ -190,6 +218,8 @@ class Flap(Base):
         self.started = False
         self.t = 0.0
         self.gx = 0.0
+        self.hx = 0.0
+        self.sprites = [make_bird(0), make_bird(1)]
         self.clouds = [[random.randint(0, W), random.randint(60, 300), random.uniform(0.7, 1.4)] for _ in range(5)]
         self.bg = pygame.Surface((W, H))
         for y in range(H):
@@ -199,6 +229,13 @@ class Flap(Base):
     def flap(self):
         self.vy = -430
         self.started = True
+        self.fx.burst(self.BX - 8, self.y + 6, (255, 255, 255), 6, 90, 0.5, 3, 200)
+
+    def crash(self):
+        if not self.over:
+            self.fx.burst(self.BX, self.y, (255, 210, 60), 24, 230, 0.8, 5, 300)
+            self.shake = 0.6
+            self.end()
 
     def handle(self, e):
         if e.type == pygame.MOUSEBUTTONDOWN or (
@@ -207,6 +244,7 @@ class Flap(Base):
 
     def update(self, dt):
         self.t += dt
+        self.hx += (170 if self.started else 30) * dt
         for c in self.clouds:
             c[0] -= 18 * c[2] * dt
             if c[0] < -80:
@@ -226,18 +264,21 @@ class Flap(Base):
             if not p[2] and p[0] + 60 < self.BX - 12:
                 p[2] = True
                 self.score += 1
+                self.fx.burst(self.BX, 90, (255, 240, 120), 8, 120, 0.5, 3)
             if self.BX + 12 > p[0] and self.BX - 12 < p[0] + 60:
                 if self.y - 12 < p[1] - 80 or self.y + 12 > p[1] + 80:
-                    self.end()
+                    self.crash()
         self.pipes = [p for p in self.pipes if p[0] > -70]
         if self.y + 12 >= self.GROUND or self.y < 0:
-            self.end()
+            self.crash()
 
     def draw(self, s):
         s.blit(self.bg, (0, 0))
         for x, y, k in self.clouds:
             for ox, oy, r in ((0, 0, 20), (22, 6, 16), (-22, 6, 16), (8, -10, 16)):
                 pygame.draw.circle(s, (245, 250, 255), (int(x + ox * k), int(y + oy * k)), int(r * k))
+        hills(s, self.GROUND - 40, 60, 55, self.hx * 0.2, (150, 210, 175), self.GROUND)
+        hills(s, self.GROUND - 8, 38, 38, self.hx * 0.6, (105, 185, 115), self.GROUND)
         dark, mid = (50, 140, 40), (95, 195, 65)
         for px, gy, _ in self.pipes:
             top_h, bot_y = gy - 80, gy + 80
@@ -251,12 +292,11 @@ class Flap(Base):
         pygame.draw.rect(s, (110, 200, 70), (0, self.GROUND, W, 12))
         for x in range(-24, W + 24, 24):
             pygame.draw.line(s, (190, 165, 110), (x - self.gx, self.GROUND + 12), (x - self.gx + 12, self.GROUND + 24), 4)
-        by = int(self.y)
-        pygame.draw.circle(s, (255, 210, 60), (self.BX, by), 14)
-        pygame.draw.circle(s, (255, 240, 150), (self.BX - 3, by + 3), 7)
-        pygame.draw.polygon(s, (250, 120, 40), [(self.BX + 10, by - 2), (self.BX + 22, by + 2), (self.BX + 10, by + 6)])
-        pygame.draw.circle(s, (255, 255, 255), (self.BX + 5, by - 5), 5)
-        pygame.draw.circle(s, (0, 0, 0), (self.BX + 6, by - 5), 2)
+        if not self.over:
+            angle = max(-70, min(30, -self.vy * 0.06)) if self.started else 0
+            sprite = self.sprites[int(self.t * (14 if self.started else 6)) % 2]
+            rot = pygame.transform.rotate(sprite, angle)
+            s.blit(rot, rot.get_rect(center=(self.BX, int(self.y))))
         text(s, str(self.score), 70, (0, 0, 0), center=(W / 2 + 2, 92))
         text(s, str(self.score), 70, (255, 255, 255), center=(W / 2, 90))
         if not self.started:
@@ -318,6 +358,7 @@ class Breakout(Base):
         R, sp = self.R, self.speed
         self.bx += self.vx * dt
         self.by += self.vy * dt
+        self.fx.burst(self.bx, self.by, (200, 210, 255), 1, 8, 0.25, 4)       # ball trail
         if self.bx < R:
             self.bx, self.vx = R, abs(self.vx)
         if self.bx > W - R:
@@ -328,6 +369,7 @@ class Breakout(Base):
             rel = max(-1, min(1, (self.bx - self.px) / (self.pw / 2)))
             self.vx, self.vy = sp * math.sin(rel * 1.05), -sp * math.cos(rel * 1.05)
             self.by = self.PY - R - 1
+            self.fx.burst(self.bx, self.PY, (255, 255, 255), 6, 120, 0.3, 3)
         for b in self.bricks:
             rect = b[0]
             if rect.inflate(2 * R, 2 * R).collidepoint(self.bx, self.by):
@@ -337,6 +379,7 @@ class Breakout(Base):
                     self.vx = -self.vx
                 else:
                     self.vy = -self.vy
+                self.fx.burst(rect.centerx, rect.centery, self.ROWCOL[b[1]], 10, 150, 0.6, 3, 320)
                 self.bricks.remove(b)
                 self.score += 10 + (5 - b[1]) * 2
                 break
@@ -346,16 +389,19 @@ class Breakout(Base):
             self.reset_ball()
         elif self.by > H + 10:
             self.lives -= 1
+            self.shake = 0.5
+            self.fx.burst(min(W - 5, max(5, self.bx)), H - 8, (255, 100, 100), 18, 220, 0.7, 4)
             if self.lives <= 0:
                 self.end()
             else:
                 self.reset_ball()
 
     def draw(self, s):
-        s.fill((16, 14, 34))
-        pygame.draw.line(s, (70, 70, 120), (0, self.TOP), (W, self.TOP), 2)
+        th = theme()
+        s.fill(th["bg"])
+        pygame.draw.line(s, th["hi"], (0, self.TOP), (W, self.TOP), 2)
         text(s, f"Score {self.score}", 28, (255, 255, 255), topleft=(12, 10))
-        text(s, f"Level {self.level}", 22, (170, 170, 220), topleft=(150, 14))
+        text(s, f"Level {self.level}", 22, th["sub"], topleft=(150, 14))
         for i in range(self.lives):
             pygame.draw.circle(s, (240, 240, 255), (22 + i * 20, H - 16), 6)
         for rect, row in self.bricks:
@@ -364,7 +410,7 @@ class Breakout(Base):
         pygame.draw.rect(s, (200, 220, 255), (self.px - self.pw / 2, self.PY, self.pw, 12), border_radius=6)
         pygame.draw.circle(s, (255, 255, 255), (int(self.bx), int(self.by)), self.R)
         if self.stuck:
-            text(s, "Tap or press SPACE to launch", 26, (200, 210, 255), center=(W / 2, H / 2 + 80))
+            text(s, "Tap or press SPACE to launch", 26, th["sub"], center=(W / 2, H / 2 + 80))
 
 
 # =============================================================== 5. MEMORY
@@ -407,6 +453,7 @@ class Memory(Base):
         self.cards = list(range(8)) * 2
         random.shuffle(self.cards)
         self.state = ["down"] * 16
+        self.flip = [0.0] * 16          # 0 = face down, 1 = face up (animated)
         self.open = []
         self.wait = 0.0
         self.moves = 0
@@ -426,32 +473,50 @@ class Memory(Base):
                     break
 
     def update(self, dt):
+        for i in range(16):
+            target = 1.0 if self.state[i] in ("up", "matched") else 0.0
+            f = self.flip[i]
+            self.flip[i] = min(target, f + dt * 6) if f < target else max(target, f - dt * 6)
         if self.wait > 0:
             self.wait -= dt
             if self.wait <= 0:
                 a, b = self.open
-                new = "matched" if self.cards[a] == self.cards[b] else "down"
-                self.state[a] = self.state[b] = new
+                if self.cards[a] == self.cards[b]:
+                    self.state[a] = self.state[b] = "matched"
+                    for i in (a, b):
+                        self.fx.burst(*self.rect(i).center, (110, 230, 150), 14, 170, 0.7, 4)
+                else:
+                    self.state[a] = self.state[b] = "down"
                 self.open = []
                 if all(st == "matched" for st in self.state):
                     self.score = max(10, 300 - self.moves * 10)
+                    for _ in range(6):
+                        self.fx.burst(random.randint(60, W - 60), random.randint(120, 520),
+                                      random.choice([c for _, c in self.FACES]), 14, 260, 1.0, 5, 200)
                     self.end(f"You win in {self.moves} moves!")
 
     def draw(self, s):
-        s.fill((24, 20, 46))
+        th = theme()
+        s.fill(th["bg"])
         text(s, "Memory Match", 44, (255, 255, 255), center=(W / 2, 62))
         pairs = sum(1 for st in self.state if st == "matched") // 2
-        text(s, f"Moves {self.moves}     Pairs {pairs}/8", 26, (180, 170, 220), center=(W / 2, 100))
+        text(s, f"Moves {self.moves}     Pairs {pairs}/8", 26, th["sub"], center=(W / 2, 100))
         for i in range(16):
             r = self.rect(i)
-            if self.state[i] == "down":
-                pygame.draw.rect(s, (70, 60, 130), r, border_radius=14)
-                pygame.draw.rect(s, (110, 100, 190), r, 3, border_radius=14)
-                text(s, "?", 56, (150, 140, 220), center=r.center)
+            f = self.flip[i]
+            sc = abs(2 * f - 1)                         # 1 -> 0 -> 1 while the card turns over
+            rr = pygame.Rect(0, 0, max(4, int(r.w * sc)), r.h)
+            rr.center = r.center
+            if f < 0.5:
+                pygame.draw.rect(s, th["hi"], rr, border_radius=14)
+                pygame.draw.rect(s, th["accent"], rr, 3, border_radius=14)
+                if sc > 0.5:
+                    text(s, "?", 56, th["sub"], center=r.center)
             else:
                 matched = self.state[i] == "matched"
-                pygame.draw.rect(s, (225, 228, 245) if not matched else (190, 235, 200), r, border_radius=14)
+                pygame.draw.rect(s, (190, 235, 200) if matched else (225, 228, 245), rr, border_radius=14)
                 if matched:
-                    pygame.draw.rect(s, (80, 190, 110), r, 4, border_radius=14)
-                kind, col = self.FACES[self.cards[i]]
-                draw_face(s, kind, col, r.center, 30)
+                    pygame.draw.rect(s, (80, 190, 110), rr, 4, border_radius=14)
+                if sc > 0.3:
+                    kind, col = self.FACES[self.cards[i]]
+                    draw_face(s, kind, col, r.center, max(4, int(30 * sc)))
