@@ -1,8 +1,9 @@
 """Arcade 10 - games 6 to 10: Tic-Tac-Toe, 2048, Minesweeper, Invaders, Whack-a-Mole."""
 import math
 import random
+from collections import deque
 import pygame
-from common import W, H, Base, text, swipe, KEYDIR
+from common import W, H, Base, text, swipe, KEYDIR, theme, ease_out, ease_back
 
 
 # =============================================================== 6. TIC-TAC-TOE
@@ -42,17 +43,34 @@ class TicTacToe(Base):
     def __init__(self):
         super().__init__()
         self.b = [None] * 9
+        self.mark_t = [0.0] * 9
+        self.t = 0.0
         self.turn = "X"
         self.ai_t = 0.0
         self.pending = None
-        self.pt = 0.9
+        self.pt = 1.1
         self.line = None
+        self.line_t = 0.0
+
+    def center(self, i):
+        return (self.OX + (i % 3) * self.CS + self.CS // 2, self.OY + (i // 3) * self.CS + self.CS // 2)
+
+    def place(self, i, who):
+        self.b[i] = who
+        self.mark_t[i] = self.t
+        self.fx.burst(*self.center(i), (240, 100, 110) if who == "X" else (90, 200, 240), 8, 130, 0.5, 3)
 
     def check_end(self):
         w = find_win(self.b)
         if w:
             self.line = w[1]
-            self.pending = ("You win!", 100) if w[0] == "X" else ("You lose", 0)
+            self.line_t = self.t
+            good = w[0] == "X"
+            self.pending = ("You win!", 100) if good else ("You lose", 0)
+            for k in range(7):
+                a, c = self.center(w[1][0]), self.center(w[1][2])
+                self.fx.burst(a[0] + (c[0] - a[0]) * k / 6, a[1] + (c[1] - a[1]) * k / 6,
+                              (110, 240, 140) if good else (255, 110, 110), 8, 200, 0.9, 4)
         elif all(self.b):
             self.pending = ("It's a draw", 30)
 
@@ -60,7 +78,7 @@ class TicTacToe(Base):
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.turn == "X" and not self.pending:
             c, r = (e.pos[0] - self.OX) // self.CS, (e.pos[1] - self.OY) // self.CS
             if 0 <= c < 3 and 0 <= r < 3 and not self.b[r * 3 + c]:
-                self.b[r * 3 + c] = "X"
+                self.place(int(r * 3 + c), "X")
                 self.check_end()
                 self.turn = "O"
                 self.ai_t = 0.45
@@ -79,6 +97,7 @@ class TicTacToe(Base):
         return best_i
 
     def update(self, dt):
+        self.t += dt
         if self.pending:
             self.pt -= dt
             if self.pt <= 0:
@@ -88,44 +107,51 @@ class TicTacToe(Base):
         if self.turn == "O":
             self.ai_t -= dt
             if self.ai_t <= 0:
-                self.b[self.ai_move()] = "O"
+                self.place(self.ai_move(), "O")
                 self.check_end()
                 self.turn = "X"
 
     def draw(self, s):
-        s.fill((22, 26, 48))
+        th = theme()
+        s.fill(th["bg"])
         text(s, "Tic-Tac-Toe", 46, (255, 255, 255), center=(W / 2, 70))
         status = "Your turn  (you are X)" if self.turn == "X" else "Computer thinking..."
-        text(s, status, 26, (170, 180, 220), center=(W / 2, 118))
+        text(s, status, 26, th["sub"], center=(W / 2, 118))
+        mx, my = pygame.mouse.get_pos()
         for i in range(9):
             x, y = self.OX + (i % 3) * self.CS, self.OY + (i // 3) * self.CS
-            pygame.draw.rect(s, (34, 40, 72), (x + 4, y + 4, self.CS - 8, self.CS - 8), border_radius=14)
-            cx, cy = x + self.CS // 2, y + self.CS // 2
+            hover = self.turn == "X" and not self.b[i] and not self.pending and x <= mx < x + self.CS and y <= my < y + self.CS
+            pygame.draw.rect(s, th["hi"] if hover else th["panel"], (x + 4, y + 4, self.CS - 8, self.CS - 8), border_radius=14)
+            cx, cy = self.center(i)
+            p = ease_out((self.t - self.mark_t[i]) / 0.25)
             if self.b[i] == "X":
-                pygame.draw.line(s, (240, 100, 110), (cx - 38, cy - 38), (cx + 38, cy + 38), 13)
-                pygame.draw.line(s, (240, 100, 110), (cx - 38, cy + 38), (cx + 38, cy - 38), 13)
+                d = int(38 * p)
+                pygame.draw.line(s, (240, 100, 110), (cx - d, cy - d), (cx + d, cy + d), 13)
+                pygame.draw.line(s, (240, 100, 110), (cx - d, cy + d), (cx + d, cy - d), 13)
             elif self.b[i] == "O":
-                pygame.draw.circle(s, (90, 200, 240), (cx, cy), 42, 12)
+                pygame.draw.circle(s, (90, 200, 240), (cx, cy), max(2, int(42 * p)), 12)
         if self.line:
-            a, c = self.line[0], self.line[2]
-            pa = (self.OX + (a % 3) * self.CS + self.CS // 2, self.OY + (a // 3) * self.CS + self.CS // 2)
-            pc = (self.OX + (c % 3) * self.CS + self.CS // 2, self.OY + (c // 3) * self.CS + self.CS // 2)
-            pygame.draw.line(s, (110, 240, 140), pa, pc, 10)
+            pa, pc = self.center(self.line[0]), self.center(self.line[2])
+            k = ease_out((self.t - self.line_t) / 0.4)
+            end = (pa[0] + (pc[0] - pa[0]) * k, pa[1] + (pc[1] - pa[1]) * k)
+            pygame.draw.line(s, (110, 240, 140), pa, end, 10)
 
 
 # =============================================================== 7. 2048
 def slide_row(row):
+    """Slide a row to the left. Returns (new_row, points_gained, indexes_that_merged)."""
     vals = [v for v in row if v]
-    out, gained, i = [], 0, 0
+    out, merged, gained, i = [], [], 0, 0
     while i < len(vals):
         if i + 1 < len(vals) and vals[i] == vals[i + 1]:
             out.append(vals[i] * 2)
+            merged.append(len(out) - 1)
             gained += vals[i] * 2
             i += 2
         else:
             out.append(vals[i])
             i += 1
-    return out + [0] * (4 - len(out)), gained
+    return out + [0] * (4 - len(out)), gained, merged
 
 
 class Game2048(Base):
@@ -138,6 +164,8 @@ class Game2048(Base):
 
     def __init__(self):
         super().__init__()
+        self.t = 0.0
+        self.pop = {}
         self.b = [[0] * 4 for _ in range(4)]
         self.press = None
         self.add()
@@ -148,26 +176,36 @@ class Game2048(Base):
         if free:
             r, c = random.choice(free)
             self.b[r][c] = 2 if random.random() < 0.9 else 4
+            self.pop[(r, c)] = (self.t, "new")
+
+    def cell_px(self, r, c):
+        return 20 + c * 110 + 50, 170 + r * 110 + 50
 
     def move(self, d):
         moved = False
         for i in range(4):
-            line = list(self.b[i]) if d[1] == 0 else [self.b[r][i] for r in range(4)]
+            horizontal = d[1] == 0
+            line = list(self.b[i]) if horizontal else [self.b[r][i] for r in range(4)]
+            old = list(line)
             rev = d in ((1, 0), (0, 1))
             if rev:
                 line.reverse()
-            new, gained = slide_row(line)
+            new, gained, merged = slide_row(line)
             if rev:
                 new.reverse()
-            old = list(self.b[i]) if d[1] == 0 else [self.b[r][i] for r in range(4)]
+                merged = [3 - k for k in merged]
             if new != old:
                 moved = True
             self.score += gained
-            if d[1] == 0:
+            if horizontal:
                 self.b[i] = new
             else:
                 for r in range(4):
                     self.b[r][i] = new[r]
+            for k in merged:
+                r, c = (i, k) if horizontal else (k, i)
+                self.pop[(r, c)] = (self.t, "merge")
+                self.fx.burst(*self.cell_px(r, c), self.TILE.get(self.b[r][c], (60, 58, 50)), 8, 170, 0.5, 4)
         if moved:
             self.add()
             if not self.can_move():
@@ -195,6 +233,19 @@ class Game2048(Base):
             if d:
                 self.move(d)
 
+    def update(self, dt):
+        self.t += dt
+        self.pop = {k: v for k, v in self.pop.items() if self.t - v[0] < 0.25}
+
+    def scale(self, r, c):
+        p = self.pop.get((r, c))
+        if not p:
+            return 1.0
+        age = self.t - p[0]
+        if p[1] == "new":
+            return ease_back(age / 0.18)
+        return 1 + 0.18 * math.sin(math.pi * min(1.0, age / 0.2))
+
     def draw(self, s):
         s.fill((250, 248, 239))
         text(s, "2048", 70, (119, 110, 101), topleft=(20, 50))
@@ -207,10 +258,17 @@ class Game2048(Base):
             for c in range(4):
                 v = self.b[r][c]
                 rect = pygame.Rect(20 + c * 110, 170 + r * 110, 100, 100)
-                pygame.draw.rect(s, self.TILE.get(v, (60, 58, 50)), rect, border_radius=8)
+                pygame.draw.rect(s, self.TILE[0], rect, border_radius=8)
                 if v:
-                    size = 52 if v < 100 else 44 if v < 1000 else 36 if v < 10000 else 28
-                    text(s, v, size, (119, 110, 101) if v < 8 else (255, 255, 255), center=rect.center)
+                    sc = self.scale(r, c)
+                    sz = max(8, int(100 * sc))
+                    tr = pygame.Rect(0, 0, sz, sz)
+                    tr.center = rect.center
+                    pygame.draw.rect(s, self.TILE.get(v, (60, 58, 50)), tr, border_radius=8)
+                    if sc > 0.5:
+                        size = 52 if v < 100 else 44 if v < 1000 else 36 if v < 10000 else 28
+                        text(s, v, max(12, int(size * min(1.0, sc))),
+                             (119, 110, 101) if v < 8 else (255, 255, 255), center=rect.center)
 
 
 # =============================================================== 8. MINESWEEPER
@@ -228,10 +286,12 @@ class Minesweeper(Base):
         self.mine = [[False] * Cc for _ in range(R)]
         self.cnt = [[0] * Cc for _ in range(R)]
         self.rev = [[False] * Cc for _ in range(R)]
+        self.rev_t = [[0.0] * Cc for _ in range(R)]     # time each cell "opens" (for the ripple)
         self.flag = [[False] * Cc for _ in range(R)]
         self.first = True
         self.flag_mode = False
         self.lost = False
+        self.t = 0.0
         self.btn = pygame.Rect(170, 40, 140, 38)
 
     def nbrs(self, r, c):
@@ -250,21 +310,30 @@ class Minesweeper(Base):
                 self.cnt[r][c] = sum(self.mine[nr][nc] for nr, nc in self.nbrs(r, c))
 
     def reveal(self, r, c):
-        stack = [(r, c)]
-        while stack:
-            r, c = stack.pop()
+        q = deque([(r, c, 0)])
+        while q:
+            r, c, depth = q.popleft()
             if self.rev[r][c] or self.flag[r][c]:
                 continue
             self.rev[r][c] = True
+            self.rev_t[r][c] = self.t + depth * 0.04      # ripple outward from the click
             self.score += 5
             if self.cnt[r][c] == 0:
-                stack.extend(self.nbrs(r, c))
+                for nr, nc in self.nbrs(r, c):
+                    q.append((nr, nc, depth + 1))
 
     def cell_at(self, pos):
         c, r = (pos[0] - self.OX) // self.C, (pos[1] - self.OY) // self.C
         if 0 <= c < self.COLS and 0 <= r < self.ROWS:
             return int(r), int(c)
         return None
+
+    def explode(self):
+        for r in range(self.ROWS):
+            for c in range(self.COLS):
+                if self.mine[r][c]:
+                    self.fx.burst(self.OX + c * self.C + self.C // 2, self.OY + r * self.C + self.C // 2,
+                                  random.choice([(255, 120, 60), (255, 210, 80), (255, 80, 80)]), 10, 220, 0.8, 4, 200)
 
     def handle(self, e):
         if e.type != pygame.MOUSEBUTTONDOWN or e.button not in (1, 3):
@@ -287,27 +356,43 @@ class Minesweeper(Base):
             self.first = False
         if self.mine[r][c]:
             self.lost = True
+            self.shake = 0.8
+            self.explode()
             self.end("BOOM! You hit a mine")
             return
         self.reveal(r, c)
         done = sum(v for row in self.rev for v in row)
         if done == self.ROWS * self.COLS - self.MINES:
             self.score += 200
+            for _ in range(5):
+                self.fx.burst(random.randint(40, W - 40), random.randint(120, 560),
+                              random.choice([(110, 230, 150), (255, 220, 90), (90, 170, 240)]), 14, 250, 1.0, 5, 200)
             self.end("You cleared the field!")
 
+    def update(self, dt):
+        self.t += dt
+
     def draw(self, s):
-        s.fill((20, 24, 44))
+        th = theme()
+        s.fill(th["bg"])
         left = self.MINES - sum(v for row in self.flag for v in row)
         text(s, f"Mines {left}", 30, (255, 255, 255), topleft=(14, 46))
-        pygame.draw.rect(s, (240, 190, 70) if self.flag_mode else (50, 56, 96), self.btn, border_radius=10)
+        pygame.draw.rect(s, (240, 190, 70) if self.flag_mode else th["hi"], self.btn, border_radius=10)
         text(s, "FLAG MODE ON" if self.flag_mode else "Flag mode off", 24,
-             (30, 20, 0) if self.flag_mode else (200, 205, 240), center=self.btn.center)
+             (30, 20, 0) if self.flag_mode else (220, 225, 245), center=self.btn.center)
+        cover = th["hi"]
+        cover_top = tuple(min(255, v + 45) for v in cover)
         for r in range(self.ROWS):
             for c in range(self.COLS):
                 rect = pygame.Rect(self.OX + c * self.C, self.OY + r * self.C, self.C - 2, self.C - 2)
-                show = self.rev[r][c] or (self.lost and self.mine[r][c])
+                opened = self.rev[r][c] and self.t >= self.rev_t[r][c]
+                show = opened or (self.lost and self.mine[r][c])
                 if show:
-                    pygame.draw.rect(s, (36, 42, 74), rect, border_radius=6)
+                    p = ease_out((self.t - self.rev_t[r][c]) / 0.15) if opened else 1.0
+                    shrink = int((1 - p) * (rect.w - 6))
+                    pygame.draw.rect(s, th["panel"], rect.inflate(-shrink, -shrink), border_radius=6)
+                    if p < 0.6:
+                        continue
                     if self.mine[r][c]:
                         m = rect.center
                         pygame.draw.circle(s, (240, 90, 90) if self.rev[r][c] else (20, 20, 30), m, 12)
@@ -316,8 +401,8 @@ class Minesweeper(Base):
                     elif self.cnt[r][c]:
                         text(s, self.cnt[r][c], 34, self.NUMCOL[self.cnt[r][c]], center=rect.center)
                 else:
-                    pygame.draw.rect(s, (80, 92, 150), rect, border_radius=6)
-                    pygame.draw.rect(s, (120, 135, 210), (rect.x, rect.y, rect.w, 6), border_radius=3)
+                    pygame.draw.rect(s, cover, rect, border_radius=6)
+                    pygame.draw.rect(s, cover_top, (rect.x, rect.y, rect.w, 6), border_radius=3)
                     if self.flag[r][c]:
                         x, y = rect.center
                         pygame.draw.line(s, (240, 240, 240), (x - 4, y - 14), (x - 4, y + 14), 3)
@@ -352,7 +437,7 @@ class Invaders(Base):
         self.fire_t = 0.0
         self.hurt = 0.0
         self.t = 0.0
-        self.stars = [(random.randint(0, W), random.randint(0, H), random.randint(1, 2)) for _ in range(60)]
+        self.stars = [[random.randint(0, W), random.randint(0, H), random.randint(1, 2)] for _ in range(60)]
         self.spawn_wave()
 
     def spawn_wave(self):
@@ -366,6 +451,8 @@ class Invaders(Base):
 
     def update(self, dt):
         self.t += dt
+        for st in self.stars:                                  # scrolling starfield
+            st[1] = (st[1] + st[2] * 25 * dt) % H
         if not self.inv:
             self.wave += 1
             self.score += 50
@@ -403,6 +490,7 @@ class Invaders(Base):
         for b in self.bul[:]:
             for i in self.inv:
                 if abs(b[0] - i[0]) < 20 and abs(b[1] - i[1]) < 14:
+                    self.fx.burst(i[0], i[1], self.ROWCOL[i[2]], 14, 200, 0.6, 4)
                     self.inv.remove(i)
                     self.bul.remove(b)
                     self.score += 10 * (4 - i[2])
@@ -412,15 +500,19 @@ class Invaders(Base):
                 self.ebul.remove(b)
                 self.lives -= 1
                 self.hurt = 1.2
+                self.shake = 0.5
+                self.fx.burst(self.px, self.SY, (110, 230, 150), 20, 220, 0.8, 4)
                 if self.lives <= 0:
                     self.end()
         if any(i[1] > self.SY - 40 for i in self.inv):
+            self.shake = 0.7
             self.end("They landed!")
 
     def draw(self, s):
-        s.fill((8, 8, 24))
+        th = theme()
+        s.fill(th["bg"])
         for x, y, z in self.stars:
-            pygame.draw.circle(s, (80 * z, 80 * z, 120 * z), (x, y), z)
+            pygame.draw.circle(s, tuple(int(v * z / 2) for v in th["star"]), (x, int(y)), z)
         text(s, f"Score {self.score}", 28, (255, 255, 255), topleft=(12, 10))
         text(s, f"Wave {self.wave}", 22, (160, 220, 180), topleft=(12, 38))
         frame = int(self.t * 2) % 2
@@ -430,15 +522,25 @@ class Invaders(Base):
             pygame.draw.rect(s, (255, 255, 160), (x - 2, y - 8, 4, 14), border_radius=2)
         for x, y in self.ebul:
             pygame.draw.rect(s, (255, 90, 90), (x - 3, y - 7, 6, 14), border_radius=3)
-        if self.hurt == 0 or int(self.hurt * 12) % 2:
+        if not self.over and (self.hurt == 0 or int(self.hurt * 12) % 2):
             x, y = int(self.px), self.SY
             pygame.draw.polygon(s, (110, 230, 150), [(x, y - 20), (x + 18, y + 12), (x, y + 5), (x - 18, y + 12)])
             pygame.draw.polygon(s, (220, 255, 230), [(x, y - 20), (x + 18, y + 12), (x, y + 5), (x - 18, y + 12)], 2)
+            flame = 6 + int(4 * math.sin(self.t * 40))
+            pygame.draw.polygon(s, (255, 170, 60), [(x - 5, y + 9), (x + 5, y + 9), (x, y + 9 + flame)])
         for i in range(self.lives):
             pygame.draw.polygon(s, (110, 230, 150), [(22 + i * 26, H - 26), (31 + i * 26, H - 8), (22 + i * 26, H - 13), (13 + i * 26, H - 8)])
 
 
 # =============================================================== 10. WHACK-A-MOLE
+def make_hammer():
+    s = pygame.Surface((70, 90), pygame.SRCALPHA)
+    pygame.draw.rect(s, (150, 100, 55), (30, 20, 10, 66), border_radius=4)
+    pygame.draw.rect(s, (120, 125, 140), (8, 6, 54, 28), border_radius=8)
+    pygame.draw.rect(s, (190, 195, 210), (8, 6, 54, 8), border_radius=6)
+    return s
+
+
 class Whack(Base):
     title = "Whack-a-Mole"
     blurb = "30 seconds, tap fast"
@@ -452,10 +554,14 @@ class Whack(Base):
         self.time = self.TOTAL
         self.spawn_t = 0.5
         self.pops = []
+        self.t = 0.0
+        self.hammer = None
+        self.hs = make_hammer()
 
     def handle(self, e):
         if e.type != pygame.MOUSEBUTTONDOWN or e.button != 1:
             return
+        self.hammer = [e.pos[0], e.pos[1], self.t]
         for i, (x, y) in enumerate(self.HOLES):
             m = self.m[i]
             if m and not m["hit"] and math.hypot(e.pos[0] - x, e.pos[1] - (y - 25)) < 58:
@@ -464,13 +570,18 @@ class Whack(Base):
                 if m["kind"] == "mole":
                     self.score += 10
                     self.pops.append([x, y - 70, "+10", (255, 240, 120), 0.7])
+                    self.fx.burst(x, y - 30, (160, 105, 60), 12, 190, 0.6, 4, 300)
+                    self.fx.burst(x, y - 50, (255, 235, 110), 6, 150, 0.6, 3)
                 else:
                     self.score = max(0, self.score - 10)
                     self.time = max(0, self.time - 3)
                     self.pops.append([x, y - 70, "-3s", (255, 110, 110), 0.7])
+                    self.fx.burst(x, y - 30, (255, 140, 60), 22, 240, 0.8, 5)
+                    self.shake = 0.4
                 break
 
     def update(self, dt):
+        self.t += dt
         self.time -= dt
         if self.time <= 0:
             self.time = 0
@@ -532,5 +643,11 @@ class Whack(Base):
                     pygame.draw.circle(s, (255, 120, 40) if int(self.time * 10) % 2 else (255, 220, 60), (c[0] + 21, c[1] - 40), 6)
             pygame.draw.ellipse(s, (70, 135, 66), (x - 62, y - 2, 124, 44))
             pygame.draw.ellipse(s, (50, 105, 50), (x - 62, y - 2, 124, 44), 3)
+        if self.hammer and not self.over:                      # hammer swing animation
+            hx, hy, ht = self.hammer
+            k = (self.t - ht) / 0.22
+            if k < 1:
+                rot = pygame.transform.rotate(self.hs, 50 - 85 * ease_out(k))
+                s.blit(rot, rot.get_rect(center=(hx + 26, hy - 40)))
         for x, y, t, col, life in self.pops:
             text(s, t, 36, col, center=(x, int(y)))
